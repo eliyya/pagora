@@ -9,6 +9,7 @@ import {
     useTable,
     type ColumnDef,
     type ColumnFiltersState,
+    type ExpandedState,
     type SortFn,
 } from '@tanstack/react-table'
 import { z } from 'zod'
@@ -24,7 +25,7 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { CircleCheckIcon, CircleDashedIcon, CircleDotIcon, EllipsisVerticalIcon } from 'lucide-react'
+import { ChevronRightIcon, CircleCheckIcon, CircleDashedIcon, CircleDotIcon, EllipsisVerticalIcon } from 'lucide-react'
 import { DataTableColumnHeader } from './data-table-column-header'
 import { useCreateDialogState } from '@/stores/charges.store'
 import { useEditChargeDialogState } from '@/stores/edit-charge.store'
@@ -228,13 +229,24 @@ const columns: ColumnDef<ChargeTableFeatures, ChargeWithCategory>[] = [
                             : 'flex min-w-52 items-center gap-2'
                     }
                 >
-                    <span
-                        className={
-                            isInstallmentParent ? 'font-semibold' : undefined
-                        }
-                    >
-                        {charge.name}
-                    </span>
+                    {isInstallmentParent && row.getCanExpand() ? (
+                        <Button
+                            type='button'
+                            variant='ghost'
+                            size='sm'
+                            aria-expanded={row.getIsExpanded()}
+                            aria-label={`${row.getIsExpanded() ? 'Ocultar' : 'Mostrar'} mensualidades de ${charge.name}`}
+                            onClick={row.getToggleExpandedHandler()}
+                            className='font-semibold'
+                        >
+                            <ChevronRightIcon aria-hidden='true' className='group-aria-expanded/button:rotate-90' />
+                            {charge.name}
+                        </Button>
+                    ) : (
+                        <span className={isInstallmentParent ? 'font-semibold' : undefined}>
+                            {charge.name}
+                        </span>
+                    )}
                     <ChargeStatus charge={charge} />
                     {isInstallmentParent ? (
                         <Badge variant='secondary'>Plan</Badge>
@@ -517,6 +529,7 @@ export function ChargesTable({
     }, [filteredData])
     const rowCount = groupedData.length
     const [rowSelection, setRowSelection] = useState({})
+    const [expanded, setExpanded] = useState<ExpandedState>({})
     const { columnVisibility, sorting, pageSize, setColumnVisibility, setSorting, setPageSize } = useTableSettings()
     const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
     const [pageIndex, setPageIndex] = useState(0)
@@ -599,8 +612,10 @@ export function ChargesTable({
             rowSelection,
             columnFilters,
             pagination,
-            expanded: true,
+            expanded,
         },
+        onExpandedChange: setExpanded,
+        autoResetExpanded: false,
         getRowId: (row) => row.id.toString(),
         enableRowSelection: true,
         onRowSelectionChange: setRowSelection,
