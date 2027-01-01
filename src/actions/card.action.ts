@@ -6,11 +6,15 @@ import {
     CreateCard,
     CreateCardSchema,
     DEFAULT_CREATE_CARD_VALUE,
+    UpdateCardSchema,
+    type UpdateCard,
 } from '@/schemas/card.schema'
 import { revalidateTag } from 'next/cache'
 import { z } from 'zod'
 import { getCurrentUserAction } from './users.action'
 import { Card } from '@/db/generated/prisma/browser'
+import { Prisma } from '@/db/generated/prisma/client'
+import { beginCardChange } from '@/lib/card-changes'
 import {
     assertCardOwner,
     listCardsForUser,
@@ -74,6 +78,7 @@ export async function createCardFormAction(
 
     const newCard = await createCard({
         ...parsed.data,
+        credit_limit: Math.round(parsed.data.credit_limit * 100),
         owner_id: user.id,
     })
 
@@ -81,6 +86,45 @@ export async function createCardFormAction(
         fields: DEFAULT_CREATE_CARD_VALUE,
         done: newCard,
         lastCardId: newCard.id,
+    }
+}
+
+export async function updateCardAction(cardId: string, input: UpdateCard) {
+    const user = await getCurrentUserAction()
+    if (!user) {
+        return { error: 'unauthorized' as const }
+    }
+
+    const parsed = UpdateCardSchema.safeParse(input)
+    if (!parsed.success) {
+        return { fieldErrors: z.flattenError(parsed.error).fieldErrors }
+    }
+
+    try {
+        await assertCardOwner(cardId, user.id)
+        const { bank, ...data } = parsed.data
+        const card = await db.$transaction(async (tx) => {
+            // Other open sessions only download the card when its version moves.
+            await beginCardChange(cardId, tx)
+            return await tx.card.update({
+                where: { id: cardId, owner_id: user.id },
+                data: { ...data, bank: bank || null },
+            })
+        })
+        revalidateTag('cards', 'max')
+        return { data: card }
+    } catch (error) {
+        if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2002'
+        ) {
+            return {
+                fieldErrors: { name: ['You already have a card with this name'] },
+            }
+        }
+        return {
+            error: error instanceof Error ? error.message : 'update failed',
+        }
     }
 }
 

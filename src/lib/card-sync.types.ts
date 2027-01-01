@@ -40,7 +40,22 @@ export type SerializedCharge = {
     category: SerializedChargeCategory | null
 }
 
+/** Card settings as of `sync_version`, so open sessions pick up edits. */
+export type SyncedCardDetails = {
+    id: string
+    name: string
+    bank: string | null
+    brand: 'mastercard' | 'visa' | 'amex'
+    last4: string
+    closing_day: number
+    due_day: number
+    credit_limit: number
+    sync_version: number
+}
+
 export type CardSyncPayload = {
+    /** Missing in responses from servers older than this field. */
+    card?: SyncedCardDetails
     mode: 'snapshot' | 'delta'
     access: CardSyncAccess
     cursor: number

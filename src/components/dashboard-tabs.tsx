@@ -28,6 +28,7 @@ import {
     ChevronDownIcon,
     PlusIcon,
     DollarSignIcon,
+    PencilIcon,
     Share2Icon,
 } from 'lucide-react'
 import { useState } from 'react'
@@ -37,6 +38,7 @@ import { AgentTokensPanel } from './agent-tokens-panel'
 import { PayChargesDialog } from './pay-charges-dialog'
 import { useTableContext } from './table-context'
 import { useInfo } from '@/stores/info.store'
+import { EditCardDialog } from './edit-card-dialog'
 import { ShareCardDialog } from './share-card-dialog'
 import { BudgetCategoriesPanel } from './budget-categories-panel'
 import { CardSyncStatus } from './card-sync-status'
@@ -61,6 +63,7 @@ export function DashboardTabs({
     const table = useTableContext()
     const [payOpen, setPayOpen] = useState(false)
     const [shareOpen, setShareOpen] = useState(false)
+    const [editCardOpen, setEditCardOpen] = useState(false)
     const [tab, setTab] = useState('charges')
     const cardAccess = useInfo((s) => s.cardAccess)
     const pendingMutationCount = useInfo((s) => s.pendingMutationCount)
@@ -72,7 +75,7 @@ export function DashboardTabs({
         syncStatus !== 'error' &&
         syncStatus !== 'unauthorized' &&
         syncStatus !== 'unavailable'
-    const canShare = cardAccess === 'owner' && onlineServicesAvailable
+    const canManageCard = cardAccess === 'owner' && onlineServicesAvailable
     const canPay =
         canWrite &&
         pendingMutationCount === 0 &&
@@ -265,17 +268,30 @@ export function DashboardTabs({
                                 Pay
                             </span>
                         </Button>
-                        {canShare && (
-                            <Button
-                                variant='outline'
-                                size='sm'
-                                onClick={() => setShareOpen(true)}
-                            >
-                                <Share2Icon />
-                                <span className='hidden lg:inline'>
-                                    Share
-                                </span>
-                            </Button>
+                        {canManageCard && (
+                            <>
+                                <Button
+                                    variant='outline'
+                                    size='sm'
+                                    onClick={() => setShareOpen(true)}
+                                >
+                                    <Share2Icon />
+                                    <span className='hidden lg:inline'>
+                                        Share
+                                    </span>
+                                </Button>
+                                <Button
+                                    variant='outline'
+                                    size='sm'
+                                    aria-label='Edit card'
+                                    onClick={() => setEditCardOpen(true)}
+                                >
+                                    <PencilIcon />
+                                    <span className='hidden lg:inline'>
+                                        Edit Card
+                                    </span>
+                                </Button>
+                            </>
                         )}
                     </div>
                 </div>
@@ -312,6 +328,10 @@ export function DashboardTabs({
             </Tabs>
             <PayChargesDialog open={payOpen} onOpenChange={setPayOpen} />
             <ShareCardDialog open={shareOpen} onOpenChange={setShareOpen} />
+            <EditCardDialog
+                open={editCardOpen}
+                onOpenChange={setEditCardOpen}
+            />
         </div>
     )
 }
