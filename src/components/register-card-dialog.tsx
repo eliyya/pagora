@@ -95,6 +95,11 @@ export function RegisterCardDialog(
                                 id='last-4'
                                 name='last4'
                                 type='text'
+                                inputMode='numeric'
+                                pattern='[0-9]{4}'
+                                maxLength={4}
+                                title='4 digits'
+                                required
                                 defaultValue={state.fields?.last4 ?? ''}
                             />
                             {state.fieldErrors?.last4?.map((e) => (

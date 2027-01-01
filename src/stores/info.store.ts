@@ -1707,7 +1707,9 @@ export const useInfo = create<InfoStore>((set, get) => ({
     refreshCards: async () => {
         const sections = await getCardSectionsAction()
         const cards = [...sections.own, ...sections.sharedWithMe]
+        const activeCard = cards.find((card) => card.id === get().activeCardId)
         set({
+            ...(activeCard ? { card: activeCard } : {}),
             cards,
             ownCards: sections.own,
             sharedWithMeCards: sections.sharedWithMe,
