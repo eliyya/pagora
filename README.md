@@ -120,6 +120,15 @@ Available MCP tools:
 - `pay_card_amount`
 - `summarize_card`
 
+`create_charge` accepts two optional fields for automated clients:
+
+- `charge_date`: local purchase date (`YYYY-MM-DD`), so a charge sent late stays
+  in its billing period. Plans use `first_installment_date` instead.
+- `idempotency_key`: repeating a request with the same key returns the original
+  charge with `replayed: true` instead of creating another one. `charge` is
+  `null` if it was deleted in the meantime. Reusing a key with different data
+  fails with `charge request conflict`.
+
 Example MCP request:
 
 ```json

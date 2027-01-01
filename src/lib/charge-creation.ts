@@ -26,6 +26,8 @@ export type CreateChargeSetInput = {
     categoryName?: string | null
     installment?: InstallmentPlanInput
     createdAt?: Date
+    /** YYYY-MM-DD. Single charges only; plans use their own schedule. */
+    scheduledFor?: string
     chargeId?: string
     installmentIds?: string[]
 }
@@ -110,7 +112,9 @@ export async function createChargeSet(
                 amount: input.amount,
                 category_id: category?.id ?? null,
                 revision,
-                scheduled_for: createdAt,
+                scheduled_for: input.scheduledFor
+                    ? dateOnlyToUtc(input.scheduledFor)
+                    : createdAt,
                 created_at: createdAt,
             },
             include: { category: true },
