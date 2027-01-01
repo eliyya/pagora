@@ -11,7 +11,7 @@ import {
     batchPayChargesAction,
     paidChargeAction,
 } from '@/actions/chargue.action'
-import { getCardSectionsAction } from '@/actions/card.action'
+import { getCardSectionsAction, updateCardAction } from '@/actions/card.action'
 import {
     createChargeCategoryAction,
     deleteChargeCategoryAction,
@@ -61,7 +61,9 @@ import type {
     DailySummary,
     SerializedCharge,
     SerializedChargeCategory,
+    SyncedCardDetails,
 } from '@/lib/card-sync.types'
+import type { UpdateCard } from '@/schemas/card.schema'
 import { toast } from 'sonner'
 import { create } from 'zustand'
 import {
@@ -144,6 +146,10 @@ interface InfoStore {
     fetch(cardId: string, userId: string): Promise<void>
     syncCard(cardId: string, userId: string): Promise<void>
     refreshCards(): Promise<void>
+    updateCard(
+        cardId: string,
+        input: UpdateCard,
+    ): ReturnType<typeof updateCardAction>
     createCharge(
         amount: number,
         name: string,
@@ -1067,6 +1073,22 @@ function isActiveCard(state: InfoStore, userId: string, cardId: string) {
     return state.activeUserId === userId && state.activeCardId === cardId
 }
 
+/** Applies synced settings, ignoring responses older than what is shown. */
+function applyCardDetails(details: SyncedCardDetails) {
+    const patch = <T extends Card>(card: T): T =>
+        card.id === details.id && card.sync_version <= details.sync_version
+            ? { ...card, ...details }
+            : card
+
+    useInfo.setState((state) => ({
+        card: state.card && patch(state.card),
+        cards: state.cards.map(patch),
+        ownCards: state.ownCards.map(patch),
+        sharedWithMeCards: state.sharedWithMeCards.map(patch),
+        sharedByMeCards: state.sharedByMeCards.map(patch),
+    }))
+}
+
 function syncAfterMutation(userId: string, cardId: string) {
     const key = getCardCacheKey(userId, cardId)
     if (syncRequests.has(key)) {
@@ -1273,6 +1295,7 @@ export const useInfo = create<InfoStore>((set, get) => ({
                 if (!isCardAccess(payload.access)) {
                     throw new Error('invalid card sync payload')
                 }
+                if (payload.card) applyCardDetails(payload.card)
                 return {
                     status: 'ok' as const,
                     payload,
@@ -1733,6 +1756,17 @@ export const useInfo = create<InfoStore>((set, get) => ({
                 }).catch(() => undefined)
             }
         }
+    },
+
+    updateCard: async (cardId, input) => {
+        const userId = get().activeUserId
+        const result = await updateCardAction(cardId, input)
+        if (result.data) {
+            // The card is already saved; a failed refresh only delays showing it.
+            await get().refreshCards().catch(() => undefined)
+            if (userId) syncAfterMutation(userId, cardId)
+        }
+        return result
     },
 
     createCharge: async (amount, name, categoryName, installment) => {

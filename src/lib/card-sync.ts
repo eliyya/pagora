@@ -2,6 +2,7 @@ import 'server-only'
 
 import { db } from '@/db/prisma'
 import type {
+    Card,
     Charge,
     ChargeCategory,
     Prisma,
@@ -14,6 +15,7 @@ import type {
     DailySummary,
     SerializedCharge,
     SerializedChargeCategory,
+    SyncedCardDetails,
 } from '@/lib/card-sync.types'
 
 type ChargeWithCategory = Charge & {
@@ -24,6 +26,20 @@ type CardSyncResult =
     | { status: 'not-found' }
     | { status: 'unchanged'; cursor: number; access: CardSyncAccess }
     | { status: 'ok'; data: CardSyncPayload }
+
+function serializeCardDetails(card: Card): SyncedCardDetails {
+    return {
+        id: card.id,
+        name: card.name,
+        bank: card.bank,
+        brand: card.brand,
+        last4: card.last4,
+        closing_day: card.closing_day,
+        due_day: card.due_day,
+        credit_limit: card.credit_limit,
+        sync_version: card.sync_version,
+    }
+}
 
 function serializeCategory(
     category: ChargeCategory,
@@ -247,28 +263,25 @@ export async function getCardSync(
                 }
             }
 
+            const card = serializeCardDetails(access.card)
             if (cursor === null || cursor < 0 || cursor > currentCursor) {
-                return {
-                    status: 'ok',
-                    data: await readSnapshot(
-                        tx,
-                        cardId,
-                        currentCursor,
-                        access.access,
-                    ),
-                }
-            }
-
-            return {
-                status: 'ok',
-                data: await readDelta(
+                const snapshot = await readSnapshot(
                     tx,
                     cardId,
-                    cursor,
                     currentCursor,
                     access.access,
-                ),
+                )
+                return { status: 'ok', data: { ...snapshot, card } }
             }
+
+            const delta = await readDelta(
+                tx,
+                cardId,
+                cursor,
+                currentCursor,
+                access.access,
+            )
+            return { status: 'ok', data: { ...delta, card } }
         },
         {
             isolationLevel: 'RepeatableRead',

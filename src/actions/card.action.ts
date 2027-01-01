@@ -14,6 +14,7 @@ import { z } from 'zod'
 import { getCurrentUserAction } from './users.action'
 import { Card } from '@/db/generated/prisma/browser'
 import { Prisma } from '@/db/generated/prisma/client'
+import { beginCardChange } from '@/lib/card-changes'
 import {
     assertCardOwner,
     listCardsForUser,
@@ -102,9 +103,13 @@ export async function updateCardAction(cardId: string, input: UpdateCard) {
     try {
         await assertCardOwner(cardId, user.id)
         const { bank, ...data } = parsed.data
-        const card = await db.card.update({
-            where: { id: cardId, owner_id: user.id },
-            data: { ...data, bank: bank || null },
+        const card = await db.$transaction(async (tx) => {
+            // Other open sessions only download the card when its version moves.
+            await beginCardChange(cardId, tx)
+            return await tx.card.update({
+                where: { id: cardId, owner_id: user.id },
+                data: { ...data, bank: bank || null },
+            })
         })
         revalidateTag('cards', 'max')
         return { data: card }

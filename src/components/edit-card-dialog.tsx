@@ -1,6 +1,5 @@
 'use client'
 
-import { updateCardAction } from '@/actions/card.action'
 import { CurrencyInput } from '@/components/currency-input'
 import { Button } from '@/components/ui/button'
 import {
@@ -67,7 +66,7 @@ function EditCardForm({
     card: CardItem
     onSaved: () => void
 }) {
-    const refreshCards = useInfo((s) => s.refreshCards)
+    const updateCard = useInfo((s) => s.updateCard)
     const router = useRouter()
     const [fields, setFields] = useState<UpdateCard>({
         name: card.name,
@@ -100,7 +99,7 @@ function EditCardForm({
         setError(null)
         setFieldErrors({})
         try {
-            const result = await updateCardAction(card.id, fields)
+            const result = await updateCard(card.id, fields)
             if (result.fieldErrors) {
                 setFieldErrors(result.fieldErrors)
                 return
@@ -118,8 +117,6 @@ function EditCardForm({
 
         toast.success('Card updated')
         onSaved()
-        // The card is already saved; a failed refresh only delays showing it.
-        await refreshCards().catch(() => undefined)
         router.refresh()
     }
 
