@@ -60,7 +60,7 @@ type StoredBatchPayment = {
     }>
 }
 
-async function lockCard(tx: Prisma.TransactionClient, cardId: string) {
+export async function lockCard(tx: Prisma.TransactionClient, cardId: string) {
     const cards = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT "id"
         FROM "cards"

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { app } from '@/lib/routes'
 import { db } from '@/db/prisma'
 import {
@@ -18,6 +19,7 @@ import {
 } from '@/lib/card-changes'
 import { createChargeSet } from '@/lib/charge-creation'
 import {
+    lockCard,
     payCardAmount as applyCardPayment,
     payChargeFully,
 } from '@/lib/charge-payments'
@@ -148,6 +150,14 @@ function getInstallmentPlan(
         )
     }
     return { count, firstInstallmentDate }
+}
+
+function getIdempotencyKey(args: Record<string, unknown>) {
+    const key = getString(args, 'idempotency_key')
+    if (key.length > 400) {
+        throw new Error('idempotency_key is too long')
+    }
+    return key
 }
 
 async function listCards(token: AgentTokenRecord) {
@@ -286,10 +296,74 @@ async function createCharge(
             ? args.category.trim()
             : undefined
     const installment = getInstallmentPlan(args)
+    const chargeDate = args.charge_date
+    if (chargeDate !== undefined) {
+        if (!isDateOnly(chargeDate)) {
+            throw new Error('charge_date must use YYYY-MM-DD')
+        }
+        if (installment) {
+            throw new Error(
+                'charge_date cannot be combined with an installment plan; use first_installment_date',
+            )
+        }
+    }
+    const mutationId =
+        args.idempotency_key === undefined
+            ? null
+            : `charge.create:mcp:${getIdempotencyKey(args)}`
+    const requestHash = createHash('sha256')
+        .update(
+            JSON.stringify([
+                name,
+                amount,
+                categoryName ?? null,
+                chargeDate ?? null,
+                installment?.count ?? null,
+                installment?.firstInstallmentDate ?? null,
+            ]),
+        )
+        .digest('hex')
 
     await assertCardWritable(cardId, token.user_id)
 
-    const created = await db.$transaction(async (tx) => {
+    const { charges: created, replayed } = await db.$transaction(async (tx) => {
+        if (mutationId) {
+            // Concurrent retries wait here, so only the first one creates it.
+            await lockCard(tx, cardId)
+            const existing = await tx.appliedMutation.findUnique({
+                where: {
+                    card_id_mutation_id: {
+                        card_id: cardId,
+                        mutation_id: mutationId,
+                    },
+                },
+            })
+            if (existing) {
+                if (
+                    existing.user_id !== token.user_id ||
+                    existing.request_hash !== requestHash
+                ) {
+                    throw new Error('charge request conflict')
+                }
+                const { chargeId } = existing.result as { chargeId: string }
+                const charges = await tx.charge.findMany({
+                    where: {
+                        card_id: cardId,
+                        OR: [
+                            { id: chargeId },
+                            { installment_parent_id: chargeId },
+                        ],
+                    },
+                    include: { category: true },
+                    // The plan summary has no number and goes first.
+                    orderBy: {
+                        installment_number: { sort: 'asc', nulls: 'first' },
+                    },
+                })
+                return { charges, replayed: true }
+            }
+        }
+
         const syncVersion = await beginCardChange(cardId, tx)
         const result = await createChargeSet(
             tx,
@@ -299,6 +373,7 @@ async function createCharge(
                 amount,
                 categoryName,
                 installment,
+                scheduledFor: chargeDate,
             },
             syncVersion,
         )
@@ -323,12 +398,25 @@ async function createCharge(
             ],
             tx,
         )
-        return result.charges
+        if (mutationId) {
+            await tx.appliedMutation.create({
+                data: {
+                    card_id: cardId,
+                    mutation_id: mutationId,
+                    user_id: token.user_id,
+                    request_hash: requestHash,
+                    result: { chargeId: result.charges[0].id },
+                },
+            })
+        }
+        return { charges: result.charges, replayed: false }
     })
 
     return textContent({
-        charge: serializeCharge(created[0]),
+        // Null when a retried charge was deleted after it was created.
+        charge: created.length > 0 ? serializeCharge(created[0]) : null,
         installments: created.slice(1).map(serializeCharge),
+        replayed,
     })
 }
 
@@ -369,10 +457,7 @@ async function payCardAmount(
     assertAgentScope(token, 'payments:write')
     const cardId = getString(args, 'card_id')
     const requestedAmount = getMoneyAmount(args, 'amount')
-    const idempotencyKey = getString(args, 'idempotency_key')
-    if (idempotencyKey.length > 400) {
-        throw new Error('idempotency_key is too long')
-    }
+    const idempotencyKey = getIdempotencyKey(args)
     const asOfDate = getString(args, 'as_of_date')
     if (!isDateOnly(asOfDate)) {
         throw new Error('as_of_date must use YYYY-MM-DD')
@@ -556,7 +641,7 @@ const tools = [
     {
         name: 'create_charge',
         description:
-            'Create a charge on a card. Amount is expressed in pesos. To create an installment plan, provide installment_count and first_installment_date together.',
+            'Create a charge on a card. Amount is expressed in pesos. To create an installment plan, provide installment_count and first_installment_date together. Send an idempotency_key to retry safely: a repeated request returns the original charge with replayed = true.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -564,6 +649,17 @@ const tools = [
                 name: { type: 'string' },
                 amount: { type: 'number' },
                 category: { type: 'string' },
+                charge_date: {
+                    type: 'string',
+                    format: 'date',
+                    description:
+                        'Local YYYY-MM-DD purchase date. Defaults to the current UTC date. Not allowed with an installment plan.',
+                },
+                idempotency_key: {
+                    type: 'string',
+                    description:
+                        'A unique client-generated key. Reuse it only when retrying this exact charge.',
+                },
                 installment_count: {
                     type: 'integer',
                     minimum: 2,
