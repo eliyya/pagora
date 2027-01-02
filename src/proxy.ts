@@ -8,6 +8,7 @@ import { db } from './db/prisma'
 import { createJWT, generateRefreshToken, weakHash } from './lib/crypt'
 import { Temporal } from 'temporal-polyfill'
 import { app } from '@/lib/routes'
+import { RETURN_TO_PARAM, readReturnTo } from '@/lib/return-to'
 
 export async function proxy(request: NextRequest) {
     // Let the OAuth handler validate callbacks, including malformed ones.
@@ -38,7 +39,7 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-    matcher: ['/dashboard/:path*', '/api/cards/:cardId/sync', '/auth/login', '/api/auth/login'],
+    matcher: ['/dashboard/:path*', '/api/cards/:cardId/sync', '/auth/login', '/api/auth/login', '/oauth/authorize'],
 }
 
 function isLoginRequest(request: NextRequest) {
@@ -48,7 +49,8 @@ function isLoginRequest(request: NextRequest) {
 
 function authenticatedResponse(request: NextRequest) {
     if (isLoginRequest(request)) {
-        const response = NextResponse.redirect(new URL(app.dashboard(), APP_URL))
+        const returnTo = readReturnTo(request.nextUrl.searchParams.get(RETURN_TO_PARAM))
+        const response = NextResponse.redirect(new URL(returnTo ?? app.dashboard(), APP_URL))
         response.headers.set('Cache-Control', 'no-store')
         return response
     }
@@ -60,7 +62,10 @@ function authenticationFailure(request: NextRequest) {
     if (request.nextUrl.pathname.startsWith('/api/cards/')) {
         return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
     }
-    return NextResponse.redirect(new URL(REDIRECT_PATH, APP_URL))
+    const login = new URL(REDIRECT_PATH, APP_URL)
+    const returnTo = readReturnTo(request.nextUrl.pathname + request.nextUrl.search)
+    if (returnTo) login.searchParams.set(RETURN_TO_PARAM, returnTo)
+    return NextResponse.redirect(login)
 }
 
 async function refreshToken(request: NextRequest, refresh: string) {

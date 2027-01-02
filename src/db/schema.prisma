@@ -238,6 +238,7 @@ model User {
   receivedCardInvitations CardInvitation[]  @relation("CardInvitationInvitee")
   appliedMutations        AppliedMutation[]
   agent_tokens            AgentToken[]
+  oauthCodes              OAuthCode[]
   shareQuotas             share_quota[]
 
   @@map("users")
@@ -297,22 +298,64 @@ model PaymentLog {
 }
 
 model AgentToken {
-  id           String    @id @default(dbgenerated("snowflake()"))
-  user_id      String
-  name         String
-  token_hash   String    @unique
-  scopes       String[]
-  last_used_at DateTime?
-  expires_at   DateTime?
-  revoked_at   DateTime?
-  created_at   DateTime  @default(now())
-  updated_at   DateTime  @updatedAt
+  id              String    @id @default(dbgenerated("snowflake()"))
+  user_id         String
+  name            String
+  token_hash      String    @unique
+  scopes          String[]
+  last_used_at    DateTime?
+  expires_at      DateTime?
+  revoked_at      DateTime?
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+  /// Set when an app connected through OAuth; token_hash is then its current access token
+  oauth_client_id String?
 
-  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  user          User                @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  refreshTokens OAuthRefreshToken[]
+  oauthCodes    OAuthCode[]
 
   @@index([user_id])
   @@index([revoked_at])
   @@map("agent_tokens")
+}
+
+model OAuthCode {
+  /// Hashed
+  code_hash      String   @id
+  client_id      String
+  user_id        String
+  redirect_uri   String
+  code_challenge String
+  scopes         String[]
+  expires_at     DateTime
+  /// Connection created with this code; a second use revokes it
+  agent_token_id String?
+  created_at     DateTime @default(now())
+
+  user       User        @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  agentToken AgentToken? @relation(fields: [agent_token_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([agent_token_id])
+  @@map("oauth_codes")
+}
+
+model OAuthRefreshToken {
+  /// Hashed
+  token_hash     String    @id
+  agent_token_id String
+  expires_at     DateTime
+  /// Set once it has been exchanged; using it again means it may be stolen
+  rotated_at     DateTime?
+  /// Only the last exchanged token can be retried, in case its response was lost
+  can_retry      Boolean   @default(false)
+  created_at     DateTime  @default(now())
+
+  agentToken AgentToken @relation(fields: [agent_token_id], references: [id], onDelete: Cascade)
+
+  @@index([agent_token_id])
+  @@map("oauth_refresh_tokens")
 }
 
 model Plan {
