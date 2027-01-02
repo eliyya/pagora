@@ -1,7 +1,10 @@
-// @type-routes-hash: 34a52786d63051f8e942be15f7fc3ebb29bccb4e606e8d8044d9ee1d678473fa
-// @type-routes-input-hash: 6bfd8f2eae44864fee7dc5bfd747f3dbb5b5eb8054607a03dfb95d58bd23879c
+// @type-routes-hash: d3fcf17ec94ab25e15a491f3be586a0978ee661383dc00af7fe5c6af57924ba4
+// @type-routes-input-hash: c19de8b5547c58732c0d4dd660bb2e98881cb7346a21fb036cb7e66298a0cf6d
 interface App {
         '.well-known': {
+            'oauth-authorization-server': {
+                (): `/.well-known/oauth-authorization-server`
+            }
             'oauth-protected-resource': {
                 (): `/.well-known/oauth-protected-resource`
             }
@@ -39,6 +42,17 @@ interface App {
                     (): `/api/mcp/version`
                 }
             }
+            oauth: {
+                authorize: {
+                    (): `/api/oauth/authorize`
+                }
+                revoke: {
+                    (): `/api/oauth/revoke`
+                }
+                token: {
+                    (): `/api/oauth/token`
+                }
+            }
         }
         auth: {
             login: {
@@ -53,6 +67,11 @@ interface App {
                 (): `/dashboard/card`
             }
             (): `/dashboard`
+        }
+        oauth: {
+            authorize: {
+                (): `/oauth/authorize`
+            }
         }
         offline: {
             (): `/offline`
@@ -70,6 +89,7 @@ export const app = Object.assign(
         () => `/`,
         {
         '.well-known': {
+            'oauth-authorization-server': () => `/.well-known/oauth-authorization-server`,
             'oauth-protected-resource': () => `/.well-known/oauth-protected-resource`
         },
         api: {
@@ -96,7 +116,12 @@ export const app = Object.assign(
                 {
                 version: () => `/api/mcp/version`
                 }
-            )
+            ),
+            oauth: {
+                authorize: () => `/api/oauth/authorize`,
+                revoke: () => `/api/oauth/revoke`,
+                token: () => `/api/oauth/token`
+            }
         },
         auth: {
             login: () => `/auth/login`
@@ -112,6 +137,9 @@ export const app = Object.assign(
             )
             }
         ),
+        oauth: {
+            authorize: () => `/oauth/authorize`
+        },
         offline: () => `/offline`,
         serwist: {
             $path: ($path: string) => `/serwist/${$path}`

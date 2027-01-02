@@ -145,6 +145,26 @@ Protected-resource metadata is exposed at:
 /.well-known/oauth-protected-resource
 ```
 
+### Connecting apps with OAuth 2.1
+
+Apps can ask the user for access instead of copying a token. Pagora implements the
+authorization code flow with PKCE S256 for public clients; its metadata is at:
+
+```txt
+/.well-known/oauth-authorization-server
+```
+
+- `GET /oauth/authorize` asks the user to approve the requested scopes.
+- `POST /api/oauth/token` exchanges a code or a refresh token.
+- `POST /api/oauth/revoke` disconnects the app.
+
+Clients are registered in `src/lib/oauth.ts` with their exact redirect URIs and the
+scopes they may request. Access tokens last one hour and work on the MCP endpoint.
+Refresh tokens last 90 days and change on every use. If a response is lost, the same
+refresh token can be retried until the new tokens are used; using an old one after
+that disconnects the app. Each connection is listed with the agent tokens, where the
+user can revoke it.
+
 MCP deployment/version metadata is public so agents can verify rollouts:
 
 ```txt

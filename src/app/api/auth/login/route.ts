@@ -1,5 +1,5 @@
 import { app } from '@/lib/routes'
-import { createDiscordPKCE, readDiscordVerifier, DISCORD_OAUTH_COOKIE, DISCORD_OAUTH_MAX_AGE } from '@/lib/discord-pkce'
+import { createDiscordPKCE, readDiscordLogin, DISCORD_OAUTH_COOKIE, DISCORD_OAUTH_MAX_AGE } from '@/lib/discord-pkce'
 import { PROVIDERS } from '@/db/generated/prisma/enums'
 import { db } from '@/db/prisma'
 import { COOKIES, DISCORD_URL_REDIRECT } from '@/lib/constants'
@@ -9,6 +9,7 @@ import {
     DISCORD_APLICATION_ID,
     NODE_ENV,
 } from '@/lib/envs'
+import { RETURN_TO_PARAM, readReturnTo } from '@/lib/return-to'
 import { verifySessionJWT } from '@/lib/session-jwt'
 import { NextRequest, NextResponse } from 'next/server'
 import { Temporal } from 'temporal-polyfill'
@@ -78,19 +79,20 @@ function loginWithDiscordCode(code: string, verifier: string) {
 
 export async function GET(req: NextRequest) {
     const code = req.nextUrl.searchParams.get('code')
+    const returnTo = readReturnTo(req.nextUrl.searchParams.get(RETURN_TO_PARAM))
     if (req.nextUrl.searchParams.has('error')) return redirectToLoginWithOAuthError()
 
     const prevsession = req.cookies.get(COOKIES.SESSION)?.value
     if (!code && prevsession) {
         const jwtPayload = await verifySessionJWT(prevsession).catch(() => null)
         if (jwtPayload) {
-            return NextResponse.redirect(new URL(app.dashboard(), APP_URL))
+            return NextResponse.redirect(new URL(returnTo ?? app.dashboard(), APP_URL))
         }
     }
 
     if (typeof code !== 'string') {
         if (req.nextUrl.searchParams.has('state')) return redirectToLoginWithOAuthError()
-        const pkce = await createDiscordPKCE()
+        const pkce = await createDiscordPKCE(returnTo)
         const url = new URL('https://discord.com/oauth2/authorize')
         url.searchParams.append('client_id', DISCORD_APLICATION_ID)
         url.searchParams.append('response_type', 'code')
@@ -107,11 +109,11 @@ export async function GET(req: NextRequest) {
         })
         return response
     }
-    const verifier = await readDiscordVerifier(
+    const pending = await readDiscordLogin(
         req.cookies.get(DISCORD_OAUTH_COOKIE)?.value,
         req.nextUrl.searchParams.get('state'),
     )
-    if (!code || !verifier) {
+    if (!code || !pending) {
         console.error('Discord OAuth callback rejected', {
             hasCode: Boolean(code),
             hasState: Boolean(req.nextUrl.searchParams.get('state')),
@@ -121,7 +123,7 @@ export async function GET(req: NextRequest) {
     }
     let login: DiscordLoginResult
     try {
-        login = await loginWithDiscordCode(code, verifier)
+        login = await loginWithDiscordCode(code, pending.verifier)
     } catch (error) {
         console.error('Discord OAuth login failed', {
             name: error instanceof Error ? error.name : 'UnknownError',
@@ -137,7 +139,7 @@ export async function GET(req: NextRequest) {
         return redirectToLoginWithOAuthError()
     }
 
-    const res = NextResponse.redirect(new URL(app.dashboard(), APP_URL))
+    const res = NextResponse.redirect(new URL(pending.returnTo ?? app.dashboard(), APP_URL))
 
     res.cookies.set(COOKIES.SESSION, login.jwt, {
         httpOnly: true,
